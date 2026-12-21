@@ -1,0 +1,496 @@
+let run_for = coalesce(env_nil('DURATION'), '24h')
+let vus     = int(coalesce(env_nil('VUS'), 1))
+
+# Positions are closed in the background, independent of the trading desks, so
+# there's always realized P&L for the recommendation queries to learn from.
+workers {
+  close_positions(rate: 1/1s, type: exec) `CALL realize_pnls(100)`
+}
+
+up {
+  create_asset_type_type `CREATE TYPE IF NOT EXISTS "asset_type" AS ENUM (
+    'Precious Metals',
+    'Base Metals',
+    'Ferrous Metals',
+    'Energy',
+    'Battery Metals',
+    'Minor Metals',
+    'Rare Earths',
+    'Agriculture',
+    'All'
+  )`
+
+  create_trader `CREATE TABLE IF NOT EXISTS "trader" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "full_name" STRING NOT NULL,
+    "desk" asset_type NOT NULL
+  )`
+
+  create_counterparty `CREATE TABLE IF NOT EXISTS "counterparty" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "name" STRING NOT NULL,
+    "nickname" STRING NOT NULL
+  )`
+
+  create_security `CREATE TABLE IF NOT EXISTS "security" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "name" STRING NOT NULL,
+    "asset_type" asset_type NOT NULL
+  )`
+
+  create_action_type `CREATE TYPE IF NOT EXISTS "action" AS ENUM ('buy', 'sell')`
+
+  create_unit_type `CREATE TYPE IF NOT EXISTS "unit" AS ENUM ('oz', 'tn', 'kg')`
+
+  create_trade `CREATE TABLE IF NOT EXISTS "trade" (
+    "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    "trader_id" UUID NOT NULL REFERENCES "trader" (id),
+    "security_id" UUID NOT NULL REFERENCES "security" (id),
+    "counterparty_id" UUID NOT NULL REFERENCES "counterparty" (id),
+    "action" action NOT NULL,
+    "unit" unit NOT NULL,
+    "quantity" DECIMAL NOT NULL,
+    "price_per_unit" DECIMAL NOT NULL,
+    "total" DECIMAL NOT NULL AS ("quantity" * "price_per_unit") STORED,
+    "notes" TEXT NOT NULL,
+    "ts" TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`
+
+  create_pnl `CREATE TABLE IF NOT EXISTS "pnl" (
+    "trade_id" UUID PRIMARY KEY REFERENCES "trade" (id),
+    "exit_price" DECIMAL NOT NULL,
+    "exit_ts" TIMESTAMPTZ NOT NULL DEFAULT now(),
+    "realized_pnl" DECIMAL NOT NULL,
+    "return_pct" DECIMAL NOT NULL,
+    "holding_duration" INTERVAL NOT NULL,
+  
+    INDEX (trade_id)
+  )`
+
+  create_generate_trade_notes `CREATE OR REPLACE FUNCTION generate_trade_notes(
+    p_action action,
+    p_security_id UUID
+  )
+  RETURNS TEXT
+  LANGUAGE plpgsql
+  AS $$
+  DECLARE
+    v_asset_name TEXT;
+    v_bullish_drivers TEXT[];
+    v_bearish_drivers TEXT[];
+    v_selected_driver TEXT;
+  BEGIN
+    SELECT name INTO v_asset_name FROM security WHERE id = p_security_id;
+    IF v_asset_name IS NULL THEN v_asset_name := 'this asset'; END IF;
+  
+    v_bullish_drivers := ARRAY[
+      'Central bank signalling a pivot to dovish policy, boosting %s.',
+      'Inflation print came in cooler than expected, supporting %s.',
+      'Weakening USD index providing strong tailwinds for %s prices.',
+      'Global liquidity injection expected to lift %s.',
+      'Real rates turning negative, increasing attractiveness of %s.',
+      'Fears of currency debasement driving flows into %s.',
+      'Yield curve inversion signalling recession, favoring %s.',
+      'Speculation of a rate cut by the Fed igniting %s demand.',
+      'ECB stimulus rumors pushing %s higher.',
+      'Emerging market currency crisis driving safe-haven bids for %s.',
+      'Inventory levels at major warehouses hit 5-year lows for %s.',
+      'LME registered stocks drawing down rapidly for %s.',
+      'Strategic Petroleum Reserve refilling creating a floor for %s.',
+      'Shanghai exchange inventories near critical depletion for %s.',
+      'Unexpected smelter outages in China tightening %s supply.',
+      'Global supply deficit forecast widened by analysts for %s.',
+      'Tight physical market premiums spiking for %s.',
+      'Backwardation in futures curve signaling acute shortage of %s.',
+      'Lack of new mining projects coming online for %s.',
+      'Aging mine infrastructure limiting output for %s.',
+      'Escalating border tensions threatening key %s supply routes.',
+      'New sanctions on major producer effectively removing %s supply.',
+      'Trade deal optimism boosting industrial demand outlook for %s.',
+      'Export ban announced by key producing nation for %s.',
+      'Nationalization fears in South America sparking %s panic buying.',
+      'Suez canal blockage fears adding risk premium to %s.',
+      'Tariff removal expected to stimulate cross-border flow of %s.',
+      'Geopolitical risk premium returning to %s markets.',
+      'Defense spending bills increasing demand for strategic %s.',
+      'Diplomatic breakdown threatening long-term %s contracts.',
+      'EV battery manufacturing demand exceeding forecasts for %s.',
+      'Green energy transition mandating higher usage of %s.',
+      'Unexpected surge in construction orders requiring %s.',
+      'Semiconductor sector recovery boosting need for %s.',
+      'Aerospace sector order book expansion positive for %s.',
+      'Grid modernization projects driving structural demand for %s.',
+      'Automotive sector PMI beating expectations, good for %s.',
+      'Jewelry demand from India entering peak season for %s.',
+      'Solar panel production ramp-up consuming more %s.',
+      'Infrastructure bill passing senate, huge for %s demand.',
+      'Technical breakout above the 200-day moving average for %s.',
+      'Golden Cross formation on the daily chart for %s.',
+      'RSI diverging from price lows, signaling reversal for %s.',
+      'Heavy volume on the bid side observed for %s.',
+      'Short squeeze triggered as hedge funds cover %s positions.',
+      'Price holding key Fibonacci support level for %s.',
+      'Bull flag pattern completing on the 4-hour chart for %s.',
+      'algo-driven buying detected at key support for %s.',
+      'Retail sentiment shifting overwhelmingly positive for %s.',
+      'COT report shows commercials adding longs in %s.',
+      'Severe flooding in mining regions disrupting %s extraction.',
+      'Drought conditions limiting hydro power for %s refining.',
+      'Hurricane season forecast to disrupt offshore %s operations.',
+      'Port strikes in Chile delaying %s shipments.',
+      'Rail blockade in Canada forcing force majeure on %s.',
+      'Low water levels in the Rhine restricting %s transport.',
+      'Monsoon season impact worse than expected for %s output.',
+      'Freezing temperatures increasing energy demand for %s.',
+      'Logistics costs soaring, pushing up landed price of %s.',
+      'Container shortage limiting imports of %s.',
+      'Major miner announcing share buybacks, bullish for %s sector.',
+      'M&A activity heating up in the %s producer space.',
+      'Record profits reported by %s consumers signaling robust demand.',
+      'Institutional capital flows rotation into commodities like %s.',
+      'Sovereign Wealth Fund accumulating stake in %s.',
+      'ETF inflows for %s hitting record highs.',
+      'Analyst upgrades from top investment banks for %s.',
+      'Credit spreads tightening, encouraging industrial %s use.',
+      'Dividend hike by major %s producer signaling confidence.',
+      'Private equity firms acquiring %s assets.',
+      'Rumors of a new technological application for %s.',
+      'Developing nations increasing %s reserves.',
+      'Cryptocurrency volatility pushing capital back into %s.',
+      'Real estate sector stabilization supporting %s.',
+      'Medical isotope shortage highlighting value of %s.',
+      'Recycling rates dropping, increasing need for virgin %s.',
+      'Labor union negotiations breaking down for %s workers.',
+      'Energy cost spikes making %s production unviable at low prices.',
+      'Local currency weakness in producing nations affecting %s.',
+      'Speculative fervor returning to %s futures.',
+      'Algorithm buying program triggered on %s.',
+      'Macro funds flipping net long on %s.',
+      'Seasonality analysis suggests strong month for %s.',
+      'Inter-commodity spread trading favoring %s.',
+      'Option market gamma exposure supportive for %s.',
+      'Volatility compression preceding a move up in %s.',
+      'Risk-on sentiment sweeping global markets, lifting %s.',
+      'Safe-haven status being re-evaluated for %s.',
+      'Inflation expectations de-anchoring, helping %s.',
+      'Fiscal dominance narrative gaining traction for %s.',
+      'Debt ceiling resolution relief rally for %s.',
+      'Tax incentives for green tech boosting %s.',
+      'Subsidies announced for domestic %s production.',
+      'Strategic alignment with allied nations on %s.',
+      'Re-shoring of manufacturing benefiting local %s demand.',
+      'Depletion of high-grade ore bodies for %s.',
+      'Discovery of new deposit disappointed market, bullish for %s.',
+      'Permitting delays for new mines supporting %s price.',
+      'Environmental regulations restricting %s supply.',
+      'Carbon tax implementation pricing in higher %s costs.'
+    ];
+  
+    v_bearish_drivers := ARRAY[
+      'Hawkish Fed commentary signaling "higher for longer" rates, hurting %s.',
+      'Strong USD crushing demand for dollar-denominated %s.',
+      'Global recession fears weighing heavily on %s outlook.',
+      'Rising real yields making non-yielding %s less attractive.',
+      'Tightening liquidity conditions draining flows from %s.',
+      'Central bank selling gold reserves to support currency, affecting %s.',
+      'Disappointing GDP growth in China hitting %s demand.',
+      'Deflationary pressures emerging in producer prices for %s.',
+      'Bond market selloff triggering margin calls in %s.',
+      'Rate hike probability jumping to 100%%, negative for %s.',
+      'Inventory glut reported at key storage hubs for %s.',
+      'Unexpected massive build in API stockpiles for %s.',
+      'New mega-mine coming online earlier than expected for %s.',
+      'Smelter capacity expansion flooding market with %s.',
+      'Strategic reserve release flooding the market with %s.',
+      'LME warehouses receiving record warrant deliveries for %s.',
+      'Shadow inventories entering the market for %s.',
+      'Secondary supply from recycling hitting record highs for %s.',
+      'Production guidance raised by major %s miners.',
+      'Illegal mining output swamping local %s markets.',
+      'Easing of sanctions allowing %s exports to resume.',
+      'Trade war de-escalation reducing risk premium in %s.',
+      'Resolution of border conflict removing supply fears for %s.',
+      'Tariff implementation crushing export demand for %s.',
+      'Geopolitical risk subsiding, removing safe-haven bid for %s.',
+      'Export quotas increased by government for %s.',
+      'Russia-Ukraine grain deal extension lowering %s complex.',
+      'OPEC+ failing to agree on cuts, bearish for %s.',
+      'Normalization of relations with key %s producer.',
+      'Trade route reopening lowering freight costs for %s.',
+      'Manufacturing PMI contraction signaling demand destruction for %s.',
+      'Automotive production halts due to chip shortage hurting %s.',
+      'Construction sector slowdown significantly reducing %s use.',
+      'Thrifting: manufacturers using less %s per unit.',
+      'Substitution: industries switching to cheaper alternatives to %s.',
+      'China housing market collapse dragging down %s.',
+      'Tech sector slowdown reducing industrial demand for %s.',
+      'Luxury goods sales plummeting, affecting %s.',
+      'EV subsidy removal hurting battery metal %s demand.',
+      'Industrial production data missing estimates for %s.',
+      'Death Cross formation on the daily chart for %s.',
+      'Price rejected at key psychological resistance for %s.',
+      'Head and Shoulders topping pattern confirmed for %s.',
+      'RSI overbought conditions triggering profit taking in %s.',
+      'Heavy institutional selling volume detected in %s.',
+      'Long squeeze underway as stops get run in %s.',
+      'Bear flag breakdown on the weekly chart for %s.',
+      'Momentum indicators flipping bearish for %s.',
+      'Sentiment reaching extreme greed, contrarian sell for %s.',
+      'COT report shows commercials dumping %s.',
+      'Mild winter forecast reducing energy demand for %s.',
+      'Ideal weather conditions boosting crop yields, lowering %s.',
+      'Logistics bottlenecks clearing, unleashing trapped %s supply.',
+      'Freight rates collapsing, lowering cost basis for %s.',
+      'Resolution of port strike restoring %s flows.',
+      'Rainfall returning to hydro regions, lowering refining costs for %s.',
+      'Warm autumn delaying heating season demand for %s.',
+      'Harvest pressure weighing on spot prices for %s.',
+      'Canal traffic normalizing, easing %s availability.',
+      'Shipping capacity glut lowering transport premium for %s.',
+      'Miners hedging forward production, capping %s upside.',
+      'Analyst downgrades citing valuation concerns for %s.',
+      'Major consumer going bankrupt, bad for %s receivables.',
+      'ETF outflows persisting for 8th straight week in %s.',
+      'Dividend cuts by major miners signaling %s weakness.',
+      'Private equity exiting long-standing %s positions.',
+      'Credit crunch making trade finance difficult for %s.',
+      'Margin requirements raised by exchange for %s.',
+      'Bank capital rules forcing reduction in %s trading books.',
+      'Corporate guidance warning of "soft patch" for %s.',
+      'Regulatory crackdown on %s speculation.',
+      'Environmental concerns delaying new %s projects (paradoxically short term bear).',
+      'Profit-taking ahead of fiscal year end in %s.',
+      'Seasonality suggests weak quarter for %s.',
+      'Technological shift rendering %s obsolete.',
+      'Demographic shifts reducing long-term consumption of %s.',
+      'Discovery of massive new deposit crashing %s prices.',
+      'Cost curve deflation lowering floor price for %s.',
+      'Reduction in sovereign stockpiling of %s.',
+      'Tax on windfall profits discouraging investment in %s.',
+      'Short sellers targeting overvalued %s equities.',
+      'Risk-off sentiment driving liquidation of %s.',
+      'Liquidity crunch causing "sell everything" mode in %s.',
+      'Consumer confidence hitting record lows, bad for %s.',
+      'Re-pricing of terminal rate expectations hitting %s.',
+      'Algorithmic sell programs triggering cascades in %s.',
+      'Inter-commodity spread unwinding hurting %s.',
+      'Gamma hedging exacerbating downward move in %s.',
+      'Market depth thinning out on the bid side for %s.',
+      'VIX spiking triggering deleveraging in %s portfolios.'
+    ];
+  
+    IF p_action = 'buy' THEN
+      v_selected_driver := v_bullish_drivers[1 + floor(random() * array_length(v_bullish_drivers, 1)::FLOAT)::int];
+    ELSE
+      v_selected_driver := v_bearish_drivers[1 + floor(random() * array_length(v_bearish_drivers, 1)::FLOAT)::int];
+    END IF;
+  
+    RETURN format(v_selected_driver, v_asset_name);
+  END;
+  $$`
+
+  create_generate_trade_notes_before_insert `CREATE OR REPLACE FUNCTION generate_trade_notes_before_insert()
+  RETURNS TRIGGER 
+  LANGUAGE plpgsql
+  AS $$
+  BEGIN
+    NEW.notes := generate_trade_notes(
+      (NEW).action,
+      (NEW).security_id
+    );
+    
+    RETURN NEW;
+  END;
+  $$`
+
+  create_generate_trade_notes_trigger `CREATE TRIGGER generate_trade_notes_before_insert
+    BEFORE INSERT ON "trade"
+    FOR EACH ROW
+    EXECUTE FUNCTION generate_trade_notes_before_insert()`
+
+  create_realize_pnl `CREATE OR REPLACE FUNCTION realize_pnl(p_trade_id UUID, p_exit_price DECIMAL)
+  RETURNS DECIMAL
+  LANGUAGE plpgsql
+  AS $$
+  DECLARE
+    v_realized_pnl DECIMAL;
+  BEGIN
+    -- Compute the pnl once, insert it, and return it.
+    WITH t AS (
+      SELECT
+        id,
+        action,
+        price_per_unit,
+        quantity,
+        ts
+      FROM trade
+      WHERE id = p_trade_id
+      FOR UPDATE
+    ),
+    calc AS (
+      SELECT
+        id AS trade_id,
+        p_exit_price AS exit_price,
+        now() AS exit_ts,
+  
+        -- Absolute return.
+        CASE
+          WHEN action = 'buy'  THEN (p_exit_price - price_per_unit) * quantity
+          WHEN action = 'sell' THEN (price_per_unit - p_exit_price) * quantity
+          ELSE NULL
+        END AS realized_pnl,
+  
+        -- Return percentage.
+        CASE
+          WHEN action = 'buy'  THEN ((p_exit_price - price_per_unit) / price_per_unit) * 100
+          WHEN action = 'sell' THEN ((price_per_unit - p_exit_price) / price_per_unit) * 100
+          ELSE NULL
+        END AS return_pct,
+  
+        -- Hold duration.
+        now() - ts AS holding_duration
+      FROM t
+    )
+    INSERT INTO pnl (trade_id, exit_price, exit_ts, realized_pnl, return_pct, holding_duration)
+    SELECT trade_id, exit_price, exit_ts, realized_pnl, return_pct, holding_duration
+    FROM calc
+    RETURNING realized_pnl INTO v_realized_pnl;
+  
+    IF v_realized_pnl IS NULL THEN
+      RAISE EXCEPTION 'trade % not found or action not supported', p_trade_id;
+    END IF;
+  
+    RETURN v_realized_pnl;
+  END;
+  $$`
+
+  create_realize_pnls `CREATE OR REPLACE PROCEDURE realize_pnls(p_iterations INT)
+  LANGUAGE plpgsql
+  AS $$
+  DECLARE
+      i            INT := 0;
+      v_trade_id   UUID;
+      v_base_price DECIMAL;
+      v_exit_price DECIMAL;
+      v_pnl        DECIMAL;
+  BEGIN
+      IF p_iterations <= 0 THEN
+          RAISE EXCEPTION 'p_iterations must be > 0';
+      END IF;
+  
+      LOOP
+          EXIT WHEN i >= p_iterations;
+  
+          -- Fetch a trade that hasn't been realized.
+          SELECT t.id, t.price_per_unit
+            INTO v_trade_id, v_base_price
+            FROM trade t
+            LEFT JOIN pnl p ON p.trade_id = t.id
+            WHERE p.trade_id IS NULL
+            LIMIT 1;
+  
+          -- No more eligible trades.
+          IF v_trade_id IS NULL THEN
+              EXIT;
+          END IF;
+  
+          -- Random exit price in 20% +/- of price_per_unit.
+          v_exit_price := v_base_price * (1 + ((random() * 0.4) - 0.2))::DECIMAL;
+  
+          -- Realize.
+          v_pnl := realize_pnl(v_trade_id, v_exit_price);
+  
+          i := i + 1;
+      END LOOP;
+  END;
+  $$`}
+
+stages {
+  demo(workers: vus, duration: run_for, qps: vus)
+}
+
+init {
+  fetch_traders `SELECT id, desk FROM trader`
+
+  fetch_counterparties `SELECT id FROM counterparty`
+}
+
+run {
+  # Traders deal in the securities their desk covers.
+  make_trade(type: exec) `INSERT INTO trade (
+      trader_id,
+      security_id,
+      counterparty_id,
+      action,
+      unit,
+      quantity,
+      price_per_unit,
+      ts
+    )
+    SELECT
+      $1::UUID,
+      (SELECT id FROM security WHERE asset_type = $2::asset_type ORDER BY random() LIMIT 1),
+      $3::UUID,
+      $4::action,
+      $5::unit,
+      $6::DECIMAL,
+      $7::DECIMAL,
+      $8::TIMESTAMPTZ` (
+    ref_same('fetch_traders').id,
+    ref_same('fetch_traders').desk,
+    ref('fetch_counterparties').id,
+    set(['buy', 'sell']),
+    set(['oz', 'kg', 'tn']),
+    uniform.float(1.0, 1000.0, 2),
+    uniform.float(100.0, 1000.0, 2),
+    timestamp('2025-01-01T00:00:00Z', '2026-01-01T23:59:59Z')
+  )
+}
+
+deseed {
+  truncate_all `TRUNCATE agent_trade, news_feed, pnl, trade, security, counterparty, trader CASCADE`
+}
+
+down {
+  # Created during the agentic AI phase of the demo.
+  drop_agent_trade `DROP TABLE IF EXISTS agent_trade`
+
+  drop_news_feed `DROP TABLE IF EXISTS news_feed`
+
+  # Created during the similarity search phase of the demo.
+  drop_recommend_trade_improvements `DROP FUNCTION IF EXISTS recommend_trade_improvements`
+
+  drop_anomalies `DROP FUNCTION IF EXISTS anomalies`
+
+  drop_vectorize_trade_trigger `DROP TRIGGER IF EXISTS vectorize_trade_before_insert ON trade`
+
+  drop_vectorize_trade_before_insert `DROP FUNCTION IF EXISTS vectorize_trade_before_insert`
+
+  drop_create_trade_vector `DROP FUNCTION IF EXISTS create_trade_vector`
+
+  drop_realize_pnls `DROP PROCEDURE IF EXISTS realize_pnls`
+
+  drop_realize_pnl `DROP FUNCTION IF EXISTS realize_pnl`
+
+  drop_generate_trade_notes_trigger `DROP TRIGGER IF EXISTS generate_trade_notes_before_insert ON trade`
+
+  drop_generate_trade_notes_before_insert `DROP FUNCTION IF EXISTS generate_trade_notes_before_insert`
+
+  drop_generate_trade_notes `DROP FUNCTION IF EXISTS generate_trade_notes`
+
+  drop_pnl `DROP TABLE IF EXISTS pnl`
+
+  drop_trade `DROP TABLE IF EXISTS trade`
+
+  drop_security `DROP TABLE IF EXISTS security`
+
+  drop_counterparty `DROP TABLE IF EXISTS counterparty`
+
+  drop_trader `DROP TABLE IF EXISTS trader`
+
+  drop_unit_type `DROP TYPE IF EXISTS unit`
+
+  drop_action_type `DROP TYPE IF EXISTS action`
+
+  drop_asset_type_type `DROP TYPE IF EXISTS asset_type`
+}

@@ -14,6 +14,7 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
   * [Recommendations](ai_ml/recommendations/README.md)
   * [Vector Deep Dive](ai_ml/vector_deep_dive/README.md)
   * [Unified Relational and Vector Search](ai_ml/vector_relational_unification/README.md)
+  * [Zero to AI Hero](ai_ml/zero_to_ai_hero/README.md)
 
 * Architecture
   * Ranges

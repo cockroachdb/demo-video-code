@@ -14,7 +14,7 @@ Each agent creates a voucher, checks whether it's claimed, claims it, then check
 CockroachDB
 
 ```sh
-docker compose -f _infra/compose.crdb.yml up -d
+docker compose -f _infra/compose.crdb.yml -f _infra/compose.haproxy.yml up -d
 docker exec -it node1 cockroach init --insecure
 ```
 

@@ -1,0 +1,21 @@
+services:
+
+  haproxy:
+    hostname: haproxy
+    image: timveil/dynamic-haproxy:latest
+    ports:
+      - 26257:26257
+      - 8080:8080
+      - 8081:8081
+    environment:
+      - NODES=node1 node2 node3
+    links:
+      - node1
+      - node2
+      - node3
+    networks:
+    - app-network
+
+networks:
+  app-network:
+    driver: bridge

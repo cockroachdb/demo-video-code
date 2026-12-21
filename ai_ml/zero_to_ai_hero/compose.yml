@@ -1,0 +1,4 @@
+include:
+  - ../../_infra/compose.crdb.yml
+  - ../../_infra/compose.haproxy.yml
+  - ../../_infra/compose.kafka.yml
