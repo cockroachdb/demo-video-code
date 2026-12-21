@@ -1,0 +1,27 @@
+include 'common.edg'
+
+up {
+  set_primary_region(type: exec) `ALTER DATABASE defaultdb PRIMARY REGION "us-east-1"`
+
+  add_eu_region(type: exec) `ALTER DATABASE defaultdb ADD REGION IF NOT EXISTS "eu-west-1"`
+
+  create_product `CREATE TABLE IF NOT EXISTS product (
+      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      "name" STRING NOT NULL,
+      "market" STRING NOT NULL,
+      "currency" STRING NOT NULL,
+      "amount" DECIMAL NOT NULL,
+
+      UNIQUE ("name", "market"),
+      INDEX ("market", "amount") STORING ("name")
+    )`
+
+  add_region_column `ALTER TABLE product ADD COLUMN IF NOT EXISTS "crdb_region" crdb_internal_region NOT NULL AS (
+      CASE
+        WHEN "market" IN ('de', 'es', 'fr', 'uk') THEN 'eu-west-1'
+        ELSE 'us-east-1'
+      END
+    ) STORED`
+
+  set_locality `ALTER TABLE product SET LOCALITY REGIONAL BY ROW`
+}

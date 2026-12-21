@@ -1,0 +1,33 @@
+let products   = 10000
+let batch_size = 1000
+let market     = coalesce(env_nil('MARKET'), 'uk')
+
+seed {
+  populate_product(type: exec_batch, count: products, size: batch_size)
+    `INSERT INTO product ("name", "market", "currency", "amount") __values__` (
+      name: uniq(regex('[0-9a-f]{8}')),
+      market: set(['es', 'de', 'fr', 'uk', 'us', 'in', 'sg']),
+      currency: { 'es': 'EUR', 'de': 'EUR', 'fr': 'EUR', 'uk': 'GBP', 'us': 'USD', 'in': 'INR', 'sg': 'SGD' }[string(market)] ?? 'USD',
+      amount: uniform.float(0, 100, 2)
+    )
+}
+
+run {
+  read_products(type: query) `SELECT p.id, p.name, p.amount
+      FROM product p
+      WHERE p.market = $1
+      AND p.amount BETWEEN $2 AND $3
+      LIMIT 20` (
+    market,
+    10,
+    20
+  )
+}
+
+deseed {
+  truncate_product `TRUNCATE TABLE product`
+}
+
+down {
+  drop_product `DROP TABLE IF EXISTS product`
+}

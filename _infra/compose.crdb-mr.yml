@@ -1,0 +1,202 @@
+#   172.30.0.0/28  Proxies
+#   172.30.0.16/28 US nodes
+#   172.30.0.32/28 EU nodes
+#   172.30.0.64/26 docker auto-assign pool
+
+x-node: &node
+  image: cockroachdb/cockroach:v26.4.1
+  command: start --insecure --join=us-n1,us-n2,us-n3,eu-n1,eu-n2,eu-n3
+
+x-haproxy: &haproxy
+  image: timveil/dynamic-haproxy:latest
+
+# One-shot sidecars that share each node's network namespace and add
+# ~40ms one-way (80ms RTT) towards the other region, US <-> EU.
+x-netem: &netem
+  image: nicolaka/netshoot:latest
+  cap_add:
+    - NET_ADMIN
+
+x-netem-us: &netem-us
+  <<: *netem
+  command: >
+    sh -c "tc qdisc add dev eth0 root handle 1: prio &&
+           tc qdisc add dev eth0 parent 1:3 handle 30: netem delay 40ms 3ms distribution normal &&
+           tc filter add dev eth0 protocol ip parent 1:0 prio 3 u32 match ip dst 172.30.0.32/28 flowid 1:3"
+
+x-netem-eu: &netem-eu
+  <<: *netem
+  command: >
+    sh -c "tc qdisc add dev eth0 root handle 1: prio &&
+           tc qdisc add dev eth0 parent 1:3 handle 30: netem delay 40ms 3ms distribution normal &&
+           tc filter add dev eth0 protocol ip parent 1:0 prio 3 u32 match ip dst 172.30.0.16/28 flowid 1:3"
+
+services:
+
+  us-n1:
+    <<: *node
+    hostname: us-n1
+    container_name: us-n1
+    command: start --insecure --join=us-n1,us-n2,us-n3,eu-n1,eu-n2,eu-n3 --locality=region=us-east-1,zone=us-east-1a
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.17
+
+  us-n2:
+    <<: *node
+    hostname: us-n2
+    container_name: us-n2
+    command: start --insecure --join=us-n1,us-n2,us-n3,eu-n1,eu-n2,eu-n3 --locality=region=us-east-1,zone=us-east-1b
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.18
+
+  us-n3:
+    <<: *node
+    hostname: us-n3
+    container_name: us-n3
+    command: start --insecure --join=us-n1,us-n2,us-n3,eu-n1,eu-n2,eu-n3 --locality=region=us-east-1,zone=us-east-1c
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.19
+
+  eu-n1:
+    <<: *node
+    hostname: eu-n1
+    container_name: eu-n1
+    command: start --insecure --join=us-n1,us-n2,us-n3,eu-n1,eu-n2,eu-n3 --locality=region=eu-west-1,zone=eu-west-1a
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.33
+
+  eu-n2:
+    <<: *node
+    hostname: eu-n2
+    container_name: eu-n2
+    command: start --insecure --join=us-n1,us-n2,us-n3,eu-n1,eu-n2,eu-n3 --locality=region=eu-west-1,zone=eu-west-1b
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.34
+
+  eu-n3:
+    <<: *node
+    hostname: eu-n3
+    container_name: eu-n3
+    command: start --insecure --join=us-n1,us-n2,us-n3,eu-n1,eu-n2,eu-n3 --locality=region=eu-west-1,zone=eu-west-1c
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.35
+
+  us-haproxy:
+    <<: *haproxy
+    hostname: us-haproxy
+    container_name: us-haproxy
+    ports:
+      - 26257:26257
+      - 8080:8080
+      - 8081:8081
+    environment:
+      - NODES=us-n1 us-n2 us-n3
+    depends_on:
+      - us-n1
+      - us-n2
+      - us-n3
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.5
+
+  # An EU-resident client. Forwards to the US gateway, so a workload run from
+  # the host against port 26259 travels the EU -> US leg:
+  #
+  #   EU user -> US app -> EU database -> US app -> EU user   (4 x 40ms)
+  #
+  # It sits in EU /28, so the same netem rules that slow the EU nodes down
+  # slow it down too, in both directions.
+  eu-user:
+    image: nicolaka/netshoot:latest
+    hostname: eu-user
+    container_name: eu-user
+    command: socat tcp-listen:26257,fork,reuseaddr tcp-connect:us-n1:26257
+    ports:
+      - 26259:26257
+    depends_on:
+      - us-n1
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.36
+
+  eu-user-netem:
+    <<: *netem-eu
+    container_name: eu-user-netem
+    network_mode: "service:eu-user"
+    depends_on:
+      - eu-user
+
+  eu-haproxy:
+    <<: *haproxy
+    hostname: eu-haproxy
+    container_name: eu-haproxy
+    ports:
+      - 26258:26257
+      - 8082:8080
+      - 8083:8081
+    environment:
+      - NODES=eu-n1 eu-n2 eu-n3
+    depends_on:
+      - eu-n1
+      - eu-n2
+      - eu-n3
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.6
+
+  us-n1-netem:
+    <<: *netem-us
+    container_name: us-n1-netem
+    network_mode: "service:us-n1"
+    depends_on:
+      - us-n1
+
+  us-n2-netem:
+    <<: *netem-us
+    container_name: us-n2-netem
+    network_mode: "service:us-n2"
+    depends_on:
+      - us-n2
+
+  us-n3-netem:
+    <<: *netem-us
+    container_name: us-n3-netem
+    network_mode: "service:us-n3"
+    depends_on:
+      - us-n3
+
+  eu-n1-netem:
+    <<: *netem-eu
+    container_name: eu-n1-netem
+    network_mode: "service:eu-n1"
+    depends_on:
+      - eu-n1
+
+  eu-n2-netem:
+    <<: *netem-eu
+    container_name: eu-n2-netem
+    network_mode: "service:eu-n2"
+    depends_on:
+      - eu-n2
+
+  eu-n3-netem:
+    <<: *netem-eu
+    container_name: eu-n3-netem
+    network_mode: "service:eu-n3"
+    depends_on:
+      - eu-n3
+
+networks:
+  app-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          ip_range: 172.30.0.64/26
+          gateway: 172.30.0.1

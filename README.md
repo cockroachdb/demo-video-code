@@ -17,6 +17,7 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
   * [Zero to AI Hero](ai_ml/zero_to_ai_hero/README.md)
 
 * Architecture
+  * [Application Colocation](architecture/app_colocation/README.md)
   * Ranges
     * [Deep Dive](architecture/ranges/deep_dive/README.md)
 

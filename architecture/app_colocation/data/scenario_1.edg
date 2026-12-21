@@ -1,0 +1,18 @@
+include 'common.edg'
+
+up {
+  create_product `CREATE TABLE IF NOT EXISTS product (
+      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      "name" STRING NOT NULL,
+      "market" STRING NOT NULL,
+      "currency" STRING NOT NULL,
+      "amount" DECIMAL NOT NULL,
+
+      UNIQUE ("name", "market"),
+      INDEX ("market", "amount") STORING ("name")
+    )`
+
+  pin_product `ALTER TABLE product CONFIGURE ZONE USING
+      constraints = '[+region=us-east-1]',
+      lease_preferences = '[[+region=us-east-1]]'`
+}
