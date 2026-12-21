@@ -1,0 +1,104 @@
+let customers   = 100
+let batch_size  = 100
+let agent_count = int(coalesce(env_nil('AGENTS'), 10))
+let human_count = int(coalesce(env_nil('HUMANS'), 2))
+let run_for     = coalesce(env_nil('DURATION'), '10s')
+
+target writer(url: env('WRITE_URL'))
+target reader(url: env('READ_URL'))
+
+up {
+  create_customer(target: writer) `CREATE TABLE IF NOT EXISTS customer (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      email TEXT NOT NULL
+    )`
+
+  create_voucher(target: writer) `CREATE TABLE IF NOT EXISTS voucher (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      is_claimed BOOLEAN DEFAULT FALSE,
+      claimed_at TIMESTAMPTZ,
+      customer_id UUID NOT NULL REFERENCES customer (id)
+    )`
+}
+
+seed {
+  seed_customer(target: writer, type: exec_batch, count: customers, size: batch_size)
+    `INSERT INTO customer (email) __values__` (gen('email'))
+}
+
+queries {
+  claim_voucher {
+    # Create the voucher.
+    create(target: writer, type: query) `INSERT INTO voucher (id, customer_id)
+      VALUES ($1, $2) RETURNING id` (
+      uuid_v4(),
+      ref('fetch_customer').id
+    )
+
+    # Check that it's unclaimed.
+    check_before(
+      target:     reader,
+      type:       query,
+      post_print: {
+        key: 'pre_claim',
+        value: affected() == 0 ? 'missing' : (result().is_claimed ? 'claimed' : 'unclaimed'),
+        agg: freq
+      },
+      post_print: { key: 'stale', value: affected() == 0 ? 1 : 0, agg: string(int(sum)) }
+    ) `SELECT is_claimed
+      FROM voucher WHERE id = $1` (ref_same('create').id)
+
+    # Claim it.
+    claim(target: writer, type: exec) `UPDATE voucher
+      SET is_claimed = true,
+          claimed_at = now()
+      WHERE id = $1` (ref_same('create').id)
+
+    # Check that it's claimed.
+    check_after(
+      target:     reader,
+      type:       query,
+      post_print: {
+        key: 'post_claim',
+        value: affected() == 0 ? 'missing' : (result().is_claimed ? 'claimed' : 'unclaimed'),
+        agg: freq
+      },
+      post_print: { key: 'stale', value: affected() == 0 || ! result().is_claimed ? 1 : 0, agg: string(int(sum)) }
+    ) `SELECT is_claimed
+      FROM voucher WHERE id = $1` (ref_same('create').id)
+  }
+}
+
+stages {
+  demo(duration: run_for) {
+    agents(workers: agent_count, weights: { agent: 100 })
+    humans(workers: human_count, weights: { human: 100 })
+  }
+}
+
+init {
+  fetch_customer(target: writer) `SELECT id FROM customer`
+}
+
+run {
+  agent(query: claim_voucher, wait: 100ms)
+
+  human(query: claim_voucher, wait: 2s)
+}
+
+deseed {
+  truncate_all(target: writer) `TRUNCATE voucher, customer CASCADE`
+}
+
+down {
+  drop_voucher(target: writer) `DROP TABLE IF EXISTS voucher`
+
+  drop_customer(target: writer) `DROP TABLE IF EXISTS customer`
+}
+
+expect {
+  agent_sees_own_create agents.agent.check_before.stale.sum < 1
+  agent_sees_own_claim  agents.agent.check_after.stale.sum < 1
+  human_sees_own_create humans.human.check_before.stale.sum < 1
+  human_sees_own_claim  humans.human.check_after.stale.sum < 1
+}

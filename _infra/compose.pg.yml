@@ -1,0 +1,98 @@
+# primary: localhost:5432
+# replica: localhost:5433 (read-only hot standby)
+services:
+
+  postgres-primary:
+    image: postgres:18.4-alpine3.23
+    hostname: postgres-primary
+    container_name: postgres-primary
+    ports:
+      - 5432:5432
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: defaultdb
+      PGDATA: /var/lib/postgresql/data
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      - -c
+      - wal_keep_size=512MB
+      - -c
+      - hot_standby=on
+    configs:
+      - source: pg_hba
+        target: /etc/postgresql/pg_hba.conf
+    volumes:
+      - pg_primary:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U root -d defaultdb"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - app-network
+
+  postgres-replica:
+    image: postgres:18.4-alpine3.23
+    hostname: postgres-replica
+    container_name: postgres-replica
+    ports:
+      - 5433:5432
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      PGPASSWORD: password
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    user: postgres
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p "$$PGDATA"
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          rm -rf "$$PGDATA"/*
+          pg_basebackup \
+            --host=postgres-primary --port=5432 --username=root \
+            --pgdata="$$PGDATA" --format=plain --wal-method=stream \
+            --write-recovery-conf --create-slot --slot=replica1 \
+            --checkpoint=fast --progress
+          chmod 0700 "$$PGDATA"
+        fi
+        exec postgres -c hba_file=/etc/postgresql/pg_hba.conf -c hot_standby=on
+    configs:
+      - source: pg_hba
+        target: /etc/postgresql/pg_hba.conf
+    volumes:
+      - pg_replica:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U root -d defaultdb"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - app-network
+
+configs:
+  pg_hba:
+    content: |
+      local   all          all                trust
+      host    all          all   all          trust
+      host    replication  all   all          trust
+
+volumes:
+  pg_primary:
+  pg_replica:
+
+networks:
+  app-network:
+    driver: bridge

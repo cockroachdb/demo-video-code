@@ -8,6 +8,7 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
 * AI/ML
   * [Cockroach Aegis](ai_ml/aegis/README.md)
   * [Long-term Chat History](ai_ml/chat_history/README.md)
+  * [The End of Eventual Consistency](ai_ml/end_of_eventual_consistency/README.md)
   * [Fraud Detection](ai_ml/fraud_detection/README.md)
   * [RAG](ai_ml/rag/README.md)
   * [Recommendations](ai_ml/recommendations/README.md)

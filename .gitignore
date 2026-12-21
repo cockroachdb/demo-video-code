@@ -26,7 +26,8 @@ inflight_trace_dump/
 node*/
 data/*
 !data/**/*.sql
-
+PORT.csv
+videos.yaml
 
 # Terraform
 .terraform/
