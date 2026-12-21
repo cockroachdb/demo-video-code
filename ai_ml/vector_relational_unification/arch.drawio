@@ -1,0 +1,71 @@
+<mxfile host="65bd71144e">
+    <diagram id="B53eRmAV8hp8osQ5__ug" name="Page-1">
+        <mxGraphModel dx="1772" dy="713" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="6" value="" style="edgeStyle=none;html=1;endArrow=open;endFill=0;strokeWidth=2;" parent="1" source="2" target="21" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="330" y="240" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="2" value="Relational" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeWidth=2;strokeColor=#9673a6;" parent="1" vertex="1">
+                    <mxGeometry x="160" y="200" width="120" height="80" as="geometry"/>
+                </mxCell>
+                <mxCell id="3" value="Vector" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeWidth=2;strokeColor=#9673a6;" parent="1" vertex="1">
+                    <mxGeometry x="630" y="200" width="120" height="80" as="geometry"/>
+                </mxCell>
+                <mxCell id="8" value="Relational&lt;div&gt;queries&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=open;endFill=0;strokeWidth=2;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" source="4" target="2" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="9" value="Fetch similar customers" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=open;endFill=0;strokeWidth=2;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" source="18" target="3" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="4" value="&lt;b&gt;App&lt;/b&gt;&lt;div&gt;Java, Go, C#&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+                    <mxGeometry x="160" y="360" width="120" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="10" value="Relational and&lt;div&gt;vector&lt;/div&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeWidth=2;strokeColor=#9673a6;" parent="1" vertex="1">
+                    <mxGeometry x="160" y="600" width="120" height="80" as="geometry"/>
+                </mxCell>
+                <mxCell id="11" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;Before&lt;/h1&gt;&lt;p&gt;Separate relational and vector databases, each with similar ancillary concerns:&lt;/p&gt;&lt;p&gt;&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Auth&lt;/li&gt;&lt;li&gt;App connectivity&lt;/li&gt;&lt;li style=&quot;text-align: justify;&quot;&gt;Resilience&lt;/li&gt;&lt;li&gt;Scaling&lt;/li&gt;&lt;/ul&gt;&lt;div&gt;Multiple applications to write and maintain.&lt;/div&gt;&lt;p&gt;&lt;/p&gt;" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" parent="1" vertex="1">
+                    <mxGeometry x="-160" y="200" width="230" height="220" as="geometry"/>
+                </mxCell>
+                <mxCell id="13" value="Relational and Vector&lt;div&gt;queries&lt;/div&gt;" style="edgeStyle=none;html=1;endArrow=open;endFill=0;strokeWidth=2;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" source="12" target="10" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="12" value="App" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+                    <mxGeometry x="160" y="760" width="120" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="14" value="&lt;h1 style=&quot;margin-top: 0px;&quot;&gt;After&lt;/h1&gt;&lt;p&gt;Unified relational and vector database, with all&amp;nbsp;&lt;span style=&quot;color: rgb(63, 63, 63); background-color: transparent;&quot;&gt;ancillary concerns satisfied.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;No data pipeline required.&lt;/p&gt;&lt;p&gt;Strong consistency for all database interactions.&lt;/p&gt;&lt;p&gt;One database connection.&lt;/p&gt;&lt;p&gt;&lt;/p&gt;" style="text;html=1;whiteSpace=wrap;overflow=hidden;rounded=0;" parent="1" vertex="1">
+                    <mxGeometry x="-160" y="600" width="230" height="220" as="geometry"/>
+                </mxCell>
+                <mxCell id="18" value="&lt;b&gt;Search&lt;/b&gt;&lt;div&gt;Python&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fillColor=#fff2cc;strokeColor=#d6b656;" parent="1" vertex="1">
+                    <mxGeometry x="630" y="360" width="120" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="20" value="" style="edgeStyle=none;html=1;endArrow=open;endFill=0;strokeWidth=2;" parent="1" target="24" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="410" y="240" as="sourcePoint"/>
+                        <mxPoint x="450" y="240" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="21" value="Kafka" style="shape=process;whiteSpace=wrap;html=1;backgroundOutline=1;fillColor=#f8cecc;strokeWidth=2;strokeColor=#b85450;" parent="1" vertex="1">
+                    <mxGeometry x="330" y="210" width="80" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="24" value="&lt;b&gt;Pipeline&lt;/b&gt;&lt;div&gt;Python&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;strokeWidth=2;fillColor=#fff2cc;strokeColor=#d6b656;" parent="1" vertex="1">
+                    <mxGeometry x="460" y="210" width="120" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="26" value="" style="edgeStyle=none;html=1;endArrow=open;endFill=0;strokeWidth=2;" parent="1" source="24" target="3" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="420" y="250" as="sourcePoint"/>
+                        <mxPoint x="470" y="250" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="28" value="Fetch products" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.855;entryY=1;entryDx=0;entryDy=-4.35;entryPerimeter=0;curved=1;strokeWidth=2;endArrow=open;endFill=0;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" source="18" target="2" edge="1">
+                    <mxGeometry x="0.0005" relative="1" as="geometry">
+                        <mxPoint as="offset"/>
+                    </mxGeometry>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

@@ -1,0 +1,203 @@
+let customers  = 250
+let batch_size = 100
+let run_for    = coalesce(env_nil('DURATION'), '1h')
+let vus        = int(coalesce(env_nil('VUS'), 50))
+
+# Back-office sweeps that move purchases through their statuses, independent of
+# the shopper traffic.
+workers {
+  process_payment(rate: 1 / 1s, type: exec) `UPDATE purchase
+    SET status = $1
+    WHERE status = 'pending'
+    LIMIT $2` (
+    set(['payment_successful', 'payment_failed'], [95, 5]),
+    100
+  )
+
+  dispatch_product(rate: 1 / 1s, type: exec) `UPDATE purchase
+    SET status = 'dispatched'
+    WHERE status = 'payment_successful'
+    LIMIT $1` (10)
+}
+
+up {
+  create_gender_type `CREATE TYPE IF NOT EXISTS gender AS ENUM ('male', 'female', 'trans-male', 'trans-female', 'non-binary')`
+
+  create_purchase_status_type `CREATE TYPE IF NOT EXISTS purchase_status AS ENUM ('pending', 'payment_successful', 'payment_failed', 'dispatched')`
+
+  create_customer `CREATE TABLE IF NOT EXISTS customer (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      email STRING NOT NULL,
+      gender gender,
+      date_of_birth DATE,
+      location GEOMETRY
+    )`
+
+  create_product `CREATE TABLE IF NOT EXISTS product (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name STRING NOT NULL UNIQUE,
+      price DECIMAL NOT NULL,
+      info JSONB,
+
+      INVERTED INDEX (info)
+    )`
+
+  create_basket `CREATE TABLE IF NOT EXISTS basket (
+      customer_id UUID NOT NULL REFERENCES customer (id),
+      product_id UUID NOT NULL REFERENCES product (id),
+      quantity INT NOT NULL DEFAULT 1,
+
+      PRIMARY KEY (customer_id, product_id)
+    )`
+
+  create_purchase `CREATE TABLE IF NOT EXISTS purchase (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      customer_id UUID NOT NULL REFERENCES customer (id),
+      total DECIMAL NOT NULL,
+      status purchase_status NOT NULL DEFAULT 'pending',
+      ts TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+      INDEX (customer_id)
+    )`
+
+  create_purchase_item `CREATE TABLE IF NOT EXISTS purchase_item (
+      purchase_id UUID NOT NULL REFERENCES purchase (id),
+      product_id UUID NOT NULL REFERENCES product (id),
+      quantity INT NOT NULL,
+
+      PRIMARY KEY (purchase_id, product_id),
+      INDEX (product_id)
+    )`
+
+  create_checkout `CREATE OR REPLACE FUNCTION checkout(customer_id_in UUID) RETURNS UUID AS $$
+    DECLARE
+      purchase_id UUID;
+    BEGIN
+      -- Create purchase.
+      INSERT INTO purchase (customer_id, total)
+        SELECT
+          b.customer_id,
+          SUM(b.quantity * p.price) as total
+        FROM basket b
+        JOIN product p ON b.product_id = p.id
+        WHERE b.customer_id = customer_id_in
+        GROUP BY b.customer_id
+      RETURNING id INTO purchase_id;
+
+      -- Create purchase lines.
+      INSERT INTO purchase_item (purchase_id, product_id, quantity)
+        SELECT
+          purchase_id,
+          b.product_id,
+          b.quantity
+        FROM basket b
+        WHERE b.customer_id = customer_id_in;
+
+      -- Clear basket.
+      DELETE FROM basket b
+      WHERE b.customer_id = customer_id_in;
+
+      RETURN purchase_id;
+    END;
+    $$ LANGUAGE PLPGSQL`
+}
+
+seed {
+  populate_customer(type: exec_batch, count: customers, size: batch_size)
+    `INSERT INTO customer (email, gender, date_of_birth, location) __values__` (
+      gen('email'),
+      set(['male', 'female', 'trans-male', 'trans-female', 'non-binary'], [40, 40, 5, 5, 10]),
+      date('2006-01-02', '1950-01-01T00:00:00Z', '2005-07-03T00:00:00Z'),
+      point_wkt(47.07527, 2.12551, 1000000)
+    )
+}
+
+queries {
+  # One trip through the shop. Find something, add it to your basket, buy it, check your order.
+  shop {
+    browse_products(type: query) `SELECT id
+      FROM product
+      WHERE
+        info->>'gender' =
+          CASE
+            WHEN $1 IN ('male', 'trans-male') THEN 'male'
+            WHEN $1 IN ('female', 'trans-female') THEN 'female'
+            ELSE (ARRAY['male', 'female', 'unisex'])[floor(random()*3 + 1)::INT]
+          END
+      ORDER BY random()
+      LIMIT 1` (ref_same('fetch_customers').gender)
+
+    add_to_basket(type: exec) `INSERT INTO basket (customer_id, product_id)
+      VALUES ($1, $2)
+      ON CONFLICT (customer_id, product_id)
+      DO UPDATE SET quantity = basket.quantity + 1` (
+      ref_same('fetch_customers').id,
+      ref_same('browse_products').id
+    )
+
+    checkout(type: query) `SELECT checkout($1) AS id` (ref_same('fetch_customers').id)
+
+    check_order(type: query) `SELECT status
+      FROM purchase
+      WHERE id = $1
+      AND customer_id = $2` (
+      ref_same('checkout').id,
+      ref_same('fetch_customers').id
+    )
+  }
+}
+
+stages {
+  demo(duration: run_for) {
+    shoppers(workers: vus, weights: { shop_online: 100 })
+  }
+}
+
+init {
+  # Everyone but me, so the demo's recommendations are always for me.
+  fetch_customers `SELECT id, gender
+    FROM customer
+    WHERE id != 'ea16ab34-44b5-44fc-94a0-50ee51f185e2'`
+}
+
+run {
+  shop_online(query: shop, wait: 500ms)
+}
+
+deseed {
+  truncate_all `TRUNCATE purchase_item, purchase, basket, product, customer CASCADE`
+}
+
+down {
+  drop_purchase_item `DROP TABLE IF EXISTS purchase_item CASCADE`
+
+  drop_purchase `DROP TABLE IF EXISTS purchase CASCADE`
+
+  drop_basket `DROP TABLE IF EXISTS basket CASCADE`
+
+  drop_product `DROP TABLE IF EXISTS product CASCADE`
+
+  drop_customer `DROP TABLE IF EXISTS customer CASCADE`
+
+  drop_product_recommendations `DROP FUNCTION IF EXISTS product_recommendations`
+
+  drop_friend_recommendations `DROP FUNCTION IF EXISTS friend_recommendations`
+
+  drop_top_n_lookalikes `DROP FUNCTION IF EXISTS top_n_lookalikes`
+
+  drop_outliers `DROP FUNCTION IF EXISTS outliers`
+
+  drop_vectorize_customer_b_iu `DROP FUNCTION IF EXISTS vectorize_customer_b_iu`
+
+  drop_vectorize_customer `DROP FUNCTION IF EXISTS vectorize_customer`
+
+  drop_normalize_location `DROP FUNCTION IF EXISTS normalize_location`
+
+  drop_normalize_date_of_birth `DROP FUNCTION IF EXISTS normalize_date_of_birth`
+
+  drop_checkout `DROP FUNCTION IF EXISTS checkout`
+
+  drop_purchase_status_type `DROP TYPE IF EXISTS purchase_status`
+
+  drop_gender_type `DROP TYPE IF EXISTS gender`
+}

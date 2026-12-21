@@ -13,6 +13,7 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
   * [RAG](ai_ml/rag/README.md)
   * [Recommendations](ai_ml/recommendations/README.md)
   * [Vector Deep Dive](ai_ml/vector_deep_dive/README.md)
+  * [Unified Relational and Vector Search](ai_ml/vector_relational_unification/README.md)
 
 * Architecture
   * Ranges

@@ -1,0 +1,7 @@
+fastapi==0.115.9
+uvicorn==0.24.0
+pydantic==2.5.0
+# Must match the chromadb image tag in compose.yml: 1.x serves the v2 API only.
+chromadb==1.0.0
+# 2.0.2's broker version probe is rejected by modern Redpanda.
+kafka-python==3.0.13
