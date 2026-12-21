@@ -1,0 +1,2 @@
+# Chart default of 3 races on webhook certs mid-upgrade and stalls it for a minute or two.
+numReplicas: 1

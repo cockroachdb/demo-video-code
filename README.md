@@ -6,6 +6,7 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
 ### Demos
 
 * AI/ML
+  * [Cockroach Aegis](ai_ml/aegis/README.md)
   * [Long-term Chat History](ai_ml/chat_history/README.md)
   * [Fraud Detection](ai_ml/fraud_detection/README.md)
   * [RAG](ai_ml/rag/README.md)

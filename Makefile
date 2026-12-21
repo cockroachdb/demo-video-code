@@ -35,3 +35,6 @@ build_agent: validate_version validate_registry
 		-t ${REGISTRY}:${VERSION} \
 		${REGISTRY}:${VERSION}-amd64 \
 		${REGISTRY}:${VERSION}-arm64
+
+teardown:
+	- docker ps -aq | xargs docker rm -f

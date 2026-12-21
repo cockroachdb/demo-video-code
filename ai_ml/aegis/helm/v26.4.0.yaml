@@ -1,0 +1,42 @@
+cockroachdb:
+  tls:
+    enabled: false
+    selfSigner:
+      enabled: false
+      caProvided: false
+  crdbCluster:
+    image:
+      name: cockroachdb/cockroach:v26.4.0
+    podTemplate:
+      spec:
+        # Operator injects 2700s when unset, this low value is just for the demo.
+        terminationGracePeriodSeconds: 90
+        containers:
+          - name: cockroachdb
+            resources:
+              requests:
+                cpu: "1"
+                memory: "512Mi"
+              limits:
+                cpu: "2"
+                memory: "1Gi"
+    service:
+      public:
+        type: LoadBalancer
+    dataStore:
+      volumeClaimTemplate:
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 1Gi
+          volumeMode: Filesystem
+    regions:
+      - code: eu-west-2
+        nodes: 3
+        cloudProvider: k3d
+        namespace: cockroach-ns
+    localityMappings:
+      - nodeLabel: "topology.kubernetes.io/region"
+        localityLabel: "region"
