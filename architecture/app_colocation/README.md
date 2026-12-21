@@ -46,10 +46,10 @@ Everything lives in `us-east-1`. The EU user experiences one crossing to reach t
 
 ```mermaid
 sequenceDiagram
-    EU user->>US app: 40ms
-    US app->>US DB: 1ms
-    US DB->>US app: 1ms
-    US app->>EU user: 40ms
+  EU user->>US app: 40ms
+  US app->>US DB: 1ms
+  US DB->>US app: 1ms
+  US app->>EU user: 40ms
 ```
 
 Database
@@ -108,10 +108,10 @@ MARKET=uk edg run \
 
 ```mermaid
 sequenceDiagram
-    US user->>US app: 1.7ms
-    US app->>US DB: 1ms
-    US DB->>US app: 1ms
-    US app->>US user: 1.7ms
+  US user->>US app: 1.7ms
+  US app->>US DB: 1ms
+  US DB->>US app: 1ms
+  US app->>US user: 1.7ms
 ```
 
 Teardown
@@ -126,10 +126,10 @@ The obvious fix is to move the data to the user (especially if regulations requi
 
 ```mermaid
 sequenceDiagram
-    EU user->>US app: 40ms
-    US app->>EU DB: 40ms
-    EU DB->>US app: 40ms
-    US app->>EU user: 40ms
+  EU user->>US app: 40ms
+  US app->>EU DB: 40ms
+  EU DB->>US app: 40ms
+  US app->>EU user: 40ms
 ```
 
 Database
@@ -186,10 +186,10 @@ Deploy the application alongside the EU database nodes
 
 ```mermaid
 sequenceDiagram
-    EU user->>EU app: 1.7ms
-    EU app->>EU DB: 1ms
-    EU DB->>EU app: 1ms
-    EU app->>EU user: 1.7ms
+  EU user->>EU app: 1.7ms
+  EU app->>EU DB: 1ms
+  EU DB->>EU app: 1ms
+  EU app->>EU user: 1.7ms
 ```
 
 ``` sh
