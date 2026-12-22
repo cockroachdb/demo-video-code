@@ -1,0 +1,68 @@
+let rows       = 50000
+let batch_size = 1000
+
+up {
+  create_payment `CREATE TABLE IF NOT EXISTS payment (
+      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      "customer_id" UUID NOT NULL,
+      "amount" DECIMAL(12, 2) NOT NULL,
+      "ts" TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`
+}
+
+seed {
+  populate_payment(type: exec_batch, count: rows, size: batch_size)
+    `INSERT INTO payment ("id", "customer_id", "amount") __values__` (
+      id: uuid_v4(),
+      customer_id: uuid_v4(),
+      amount: uniform.float(1, 500, 2)
+    )
+}
+
+stages {
+  main(
+    duration: 2m,
+    workers:  8,
+    qps:      400,
+    weights:  {
+      read_payment: 70,
+      insert_payment: 30
+    }
+  )
+}
+
+init {
+  load_ids `SELECT id FROM payment LIMIT $1` (limit: 10000)
+}
+
+run {
+  read_payment(type: query) `SELECT "amount", "ts" FROM payment WHERE id = $1` (
+    ref('load_ids').id
+  )
+
+  insert_payment `INSERT INTO payment ("id", "customer_id", "amount") VALUES ($1, $2, $3)` (
+    uuid_v4(),
+    uuid_v4(),
+    uniform.float(1, 500, 2)
+  )
+}
+
+deseed {
+  truncate_payment `TRUNCATE TABLE payment`
+}
+
+down {
+  drop_payment `DROP TABLE IF EXISTS payment`
+}
+
+expect {
+  error_rate < 10
+}
+
+nemesis {
+  # Simulate real latency between primary and standby.
+  delay(namespace: 'pg', selector: 'app=postgres-standby', start: 0s, duration: 3m, latency: 2ms, jitter: 1ms)
+
+  # Take down the primary.
+  freeze(namespace: 'pg', selector: 'app=postgres-primary', start: 30s, duration: 2m)
+}

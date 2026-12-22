@@ -37,4 +37,9 @@ build_agent: validate_version validate_registry
 		${REGISTRY}:${VERSION}-arm64
 
 teardown:
+	- k3d cluster delete local
+	# The mirror's volume is left alone on purpose: it's what makes the next
+	# `k3d_prefetch.sh` offline. Remove ~/.local/share/k3d-registries/mirror
+	# by hand to force a full re-pull.
+	- k3d registry delete k3d-mirror
 	- docker ps -aq | xargs docker rm -f

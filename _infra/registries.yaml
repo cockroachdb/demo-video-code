@@ -1,0 +1,10 @@
+mirrors:
+  "docker.io":
+    endpoint:
+      - http://k3d-mirror:5000
+  "ghcr.io":
+    endpoint:
+      - http://k3d-mirror:5000
+  "container-registry.oracle.com":
+    endpoint:
+      - http://k3d-mirror:5000

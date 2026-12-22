@@ -20,6 +20,7 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
   * [Application Colocation](architecture/app_colocation/README.md)
   * Simplification
     * [Cache Coherence and the Dual-Write Problem](architecture/simplification/cache_coherence/README.md)
+    * [Predictable Failover Latency](architecture/simplification/failover/README.md)
     * [Read/Write Scaling](architecture/simplification/read_write_scaling/README.md)
   * Ranges
     * [Deep Dive](architecture/ranges/deep_dive/README.md)

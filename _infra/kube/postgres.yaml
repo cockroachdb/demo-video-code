@@ -1,0 +1,217 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pg
+
+---
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pg-hba
+  namespace: pg
+data:
+  pg_hba.conf: |
+    local   all          all                trust
+    host    all          all   all          trust
+    host    replication  all   all          trust
+
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-primary
+  namespace: pg
+spec:
+  type: LoadBalancer
+  selector:
+    app: postgres-primary
+  ports:
+    - name: sql
+      port: 5432
+      targetPort: 5432
+
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-standby
+  namespace: pg
+spec:
+  type: LoadBalancer
+  selector:
+    app: postgres-standby
+  ports:
+    - name: sql
+      port: 5433
+      targetPort: 5432
+
+---
+
+# Headless, so the standby can reach the primary.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-primary-peer
+  namespace: pg
+spec:
+  clusterIP: None
+  selector:
+    app: postgres-primary
+  ports:
+    - name: sql
+      port: 5432
+
+---
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-primary
+  namespace: pg
+spec:
+  serviceName: postgres-primary-peer
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-primary
+  template:
+    metadata:
+      labels:
+        app: postgres-primary
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:18.4-alpine3.23
+          env:
+            - name: POSTGRES_USER
+              value: root
+            - name: POSTGRES_PASSWORD
+              value: password
+            - name: POSTGRES_DB
+              value: defaultdb
+            - name: PGDATA
+              value: /var/lib/postgresql/data
+          args:
+            - postgres
+            - -c
+            - hba_file=/etc/postgresql/pg_hba.conf
+            - -c
+            - wal_level=replica
+            - -c
+            - max_wal_senders=10
+            - -c
+            - max_replication_slots=10
+            - -c
+            - wal_keep_size=512MB
+            - -c
+            - hot_standby=on
+          ports:
+            - name: sql
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "root", "-d", "defaultdb"]
+            initialDelaySeconds: 5
+            periodSeconds: 2
+            failureThreshold: 3
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql
+            - name: pg-hba
+              mountPath: /etc/postgresql
+      volumes:
+        - name: pg-hba
+          configMap:
+            name: pg-hba
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 4Gi
+
+---
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-standby
+  namespace: pg
+spec:
+  serviceName: postgres-standby
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-standby
+  template:
+    metadata:
+      labels:
+        app: postgres-standby
+    spec:
+      securityContext:
+        fsGroup: 70
+        runAsUser: 70
+        runAsGroup: 70
+      containers:
+        - name: postgres
+          image: postgres:18.4-alpine3.23
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data
+            - name: PGPASSWORD
+              value: password
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              until pg_isready -h postgres-primary-peer -p 5432 -U root; do
+                echo "waiting for the primary"
+                sleep 2
+              done
+              mkdir -p "$PGDATA"
+              if [ ! -s "$PGDATA/PG_VERSION" ]; then
+                rm -rf "$PGDATA"/*
+                pg_basebackup \
+                  --host=postgres-primary-peer --port=5432 --username=root \
+                  --pgdata="$PGDATA" --format=plain --wal-method=stream \
+                  --write-recovery-conf --create-slot --slot=replica1 \
+                  --checkpoint=fast --progress
+                chmod 0700 "$PGDATA"
+              fi
+              exec postgres -c hba_file=/etc/postgresql/pg_hba.conf -c hot_standby=on
+          ports:
+            - name: sql
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "root", "-d", "defaultdb"]
+            initialDelaySeconds: 10
+            periodSeconds: 2
+            failureThreshold: 3
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql
+            - name: pg-hba
+              mountPath: /etc/postgresql
+      volumes:
+        - name: pg-hba
+          configMap:
+            name: pg-hba
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 4Gi
