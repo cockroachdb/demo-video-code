@@ -1,0 +1,48 @@
+# Nodes are deliberately small: scaling out only shows up as extra throughput
+# if each node is a fixed slice of capacity.
+x-node: &node
+  image: cockroachdb/cockroach:v26.4.1
+  command: start --insecure --join=node1,node2,node3 --cache=512MiB --max-sql-memory=512MiB
+  deploy:
+    resources:
+      limits:
+        cpus: "1"
+        memory: 2g
+  networks:
+    - app-network
+
+services:
+
+  node1:
+    <<: *node
+    hostname: node1
+    container_name: node1
+
+  node2:
+    <<: *node
+    hostname: node2
+    container_name: node2
+
+  node3:
+    <<: *node
+    hostname: node3
+    container_name: node3
+
+  # Same image as _infra/compose.haproxy.yml, but the entrypoint is bypassed.
+  haproxy:
+    hostname: haproxy
+    container_name: haproxy
+    image: timveil/dynamic-haproxy:latest
+    entrypoint: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - 26257:26257
+      - 8080:8080
+      - 8081:8081
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge

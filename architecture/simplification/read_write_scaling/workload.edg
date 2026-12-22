@@ -1,0 +1,72 @@
+let rows       = 100000
+let batch_size = 1000
+
+up {
+  create_measurement `CREATE TABLE IF NOT EXISTS measurement (
+      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      "value" DECIMAL NOT NULL,
+      "ts" TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`
+
+  split_measurement `ALTER TABLE measurement SPLIT AT
+    SELECT rpad(to_hex(prefix::INT), 32, '0')::UUID
+    FROM generate_series(1, 15) AS prefix;`
+}
+
+seed {
+  populate_measurement(type: exec_batch, count: rows, size: batch_size)
+    `INSERT INTO measurement ("id", "value") __values__` (
+      id: uuid_v4(),
+      value: uniform.float(1, 100, 2)
+    )
+
+  # Force a rescattering of ranges. Something that CockroachDB will do by itself
+  # but we're forcing the situation because this is a demo and we're impatient.
+  scatter(type: exec_batch) `ALTER TABLE measurement SCATTER;`
+}
+
+stages {
+  main(
+    duration: 10m,
+    workers:  10,
+    qps:      3000,
+    weights:  {
+      read_measurement: 50,
+      insert_measurement: 20,
+      update_measurement: 20,
+      delete_measurement: 10
+    }
+  )
+}
+
+init {
+  load_ids `SELECT id FROM measurement LIMIT $1` (limit: 10000)
+}
+
+run {
+  read_measurement(type: query) `SELECT "value", "ts" FROM measurement WHERE id = $1` (
+    ref('load_ids').id
+  )
+
+  insert_measurement `INSERT INTO measurement ("id", "value") VALUES ($1, $2)` (
+    uuid_v4(),
+    uniform.float(1, 100, 2)
+  )
+
+  update_measurement `UPDATE measurement SET "value" = $1 WHERE id = $2` (
+    uniform.float(1, 100, 2),
+    ref('load_ids').id
+  )
+
+  delete_measurement `DELETE FROM measurement WHERE id = $1` (
+    ref('load_ids').id
+  )
+}
+
+deseed {
+  truncate_measurement `TRUNCATE TABLE measurement`
+}
+
+down {
+  drop_measurement `DROP TABLE IF EXISTS measurement`
+}

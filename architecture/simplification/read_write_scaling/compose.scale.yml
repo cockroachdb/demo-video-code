@@ -1,0 +1,31 @@
+x-node: &node
+  image: cockroachdb/cockroach:v26.4.1
+  command: start --insecure --join=node1,node2,node3 --cache=512MiB --max-sql-memory=512MiB
+  deploy:
+    resources:
+      limits:
+        cpus: "1"
+        memory: 2g
+  networks:
+    - app-network
+
+services:
+
+  node4:
+    <<: *node
+    hostname: node4
+    container_name: node4
+
+  node5:
+    <<: *node
+    hostname: node5
+    container_name: node5
+
+  node6:
+    <<: *node
+    hostname: node6
+    container_name: node6
+
+networks:
+  app-network:
+    driver: bridge
