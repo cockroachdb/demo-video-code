@@ -1,0 +1,75 @@
+# The same workload with the cache taken out. One store, one write, nothing
+# to keep coherent, so there is no staleness to measure.
+let product_ids = [
+  '93410c29-1609-484d-8662-ae2d0aa93cc4',
+  '47b0472d-708c-4377-aab4-acf8752f0ecb',
+  'a1a879d8-58c0-4357-a570-a57c3b1fe059',
+  '5ded80d3-fb55-4a2f-b339-43fc9c89894a',
+  'b6afe0c5-9cab-4971-8c61-127fe5b4acd1',
+  '7098227b-4883-4992-bc32-e12335efbc8c'
+]
+
+up {
+  create_stock `CREATE TABLE IF NOT EXISTS stock (
+      product_id UUID PRIMARY KEY,
+      quantity INT NOT NULL
+    )`
+}
+
+seed {
+  populate_stock(type: exec_batch, count: len(product_ids), size: len(product_ids))
+    `UPSERT INTO stock (product_id, quantity) __values__` (
+      each(product_ids),
+      1000
+    )
+}
+
+stages {
+  w_1(workers: 1, qps: 100, duration: 10s)
+  w_4(workers: 4, qps: 400, duration: 20s)
+  w_8(workers: 8, qps: 800, duration: 30s)
+}
+
+init {
+  ids(type: query) `SELECT product_id FROM stock`
+}
+
+run {
+  read_stock(type: query)
+    `SELECT quantity FROM stock WHERE product_id = $1::UUID` (ref('ids').product_id)
+
+  # The same check before.edg runs: compare what the reader is served against
+  # what the store authoritatively holds. There the two values live in
+  # different stores and no read can span both, so they disagree. Here both
+  # reads are one statement at one timestamp, so the count stays at zero.
+  check_db(
+    type:       query,
+    post_print: {
+      key: 'stale',
+      value: result().served != result().authoritative ? 1 : 0,
+      agg: 'incoherent reads: ' + string(int(sum))
+    }
+  )
+    `WITH served AS (SELECT quantity FROM stock WHERE product_id = $1::UUID),
+          authoritative AS (SELECT quantity FROM stock WHERE product_id = $1::UUID)
+     SELECT s.quantity AS served, a.quantity AS authoritative
+     FROM served s, authoritative a` (ref_same('ids').product_id)
+
+  write_stock(type: exec)
+    `UPDATE stock SET quantity = $1 WHERE product_id = $2::UUID` (
+      uniform.int(1, 1000),
+      ref_same('ids').product_id
+    )
+}
+
+deseed {
+  truncate_stock `TRUNCATE TABLE stock`
+}
+
+down {
+  drop_stock `DROP TABLE IF EXISTS stock`
+}
+
+expect {
+  no_incoherent_reads check_db.stale.sum < 1
+}

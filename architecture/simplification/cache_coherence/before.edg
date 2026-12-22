@@ -1,0 +1,99 @@
+let product_ids = [
+  '93410c29-1609-484d-8662-ae2d0aa93cc4',
+  '47b0472d-708c-4377-aab4-acf8752f0ecb',
+  'a1a879d8-58c0-4357-a570-a57c3b1fe059',
+  '5ded80d3-fb55-4a2f-b339-43fc9c89894a',
+  'b6afe0c5-9cab-4971-8c61-127fe5b4acd1',
+  '7098227b-4883-4992-bc32-e12335efbc8c'
+]
+
+# The cache-aside workload:
+#
+# - Postgres for durability
+# - Redis in front of it for reads
+target db(url: 'postgres://root@localhost:5432/defaultdb?sslmode=disable', driver: 'pgx')
+target cache(url: 'localhost:6379', driver: 'redis')
+
+up {
+  create_stock(target: db) `CREATE TABLE IF NOT EXISTS stock (
+      product_id UUID PRIMARY KEY,
+      quantity INT NOT NULL
+    )`
+
+  # Redis has no schema; PING keeps the lifecycle uniform.
+  ping_cache(target: cache, type: exec) `PING`
+}
+
+seed {
+  populate_stock(target: db, type: exec_batch, count: len(product_ids), size: len(product_ids))
+    `INSERT INTO stock (product_id, quantity) __values__
+     ON CONFLICT (product_id) DO UPDATE SET quantity = EXCLUDED.quantity` (
+      each(product_ids),
+      1000
+    )
+}
+
+stages {
+  main(workers: 1, qps: 100, duration: 1m)
+}
+
+init {
+  ids(target: db, type: query) `SELECT product_id FROM stock`
+}
+
+run {
+  get_cache(target: cache, type: query) `GET $1` (ref('ids').product_id)
+
+  if len(ref_same('get_cache')) == 0 {
+    # Cache miss, read from the database and populate the cache.
+    get_db(target: db, type: query)
+      `SELECT quantity FROM stock WHERE product_id = $1::UUID` (ref_same('ids').product_id)
+
+    fill_cache(target: cache, type: exec)
+      `SET $1 $2` (
+        ref_same('ids').product_id,
+        ref_same('get_db').quantity
+      )
+  } else {
+    # Cache hit, check what the reader was just served against what the
+    # database actually holds.
+    check_db(
+      target:     db,
+      type:       query,
+      post_print: {
+        key: 'stale',
+        value: string(result().quantity) != ref_same('get_cache').value ? 1 : 0,
+        agg: 'incoherent reads: ' + string(int(sum))
+      }
+    )
+      `SELECT quantity FROM stock WHERE product_id = $1::UUID` (ref_same('ids').product_id)
+  }
+
+  update_db(target: db, type: exec)
+    `UPDATE stock SET quantity = $1 WHERE product_id = $2::UUID` (
+      uniform.int(1, 1000),
+      ref_same('ids').product_id
+    )
+
+  # Always succeeds, and still isn't enough. A DEL can't evict an entry that
+  # doesn't exist yet. A reader that missed and read Postgres before this
+  # update SETs that older value after this DEL runs, and the cache serves it
+  # until the next write to that key.
+  invalidate(target: cache, type: exec) `DEL $1` (ref_same('ids').product_id)
+}
+
+deseed {
+  truncate_stock(target: db) `TRUNCATE TABLE stock`
+
+  flush_cache(target: cache, type: exec) `FLUSHDB`
+}
+
+down {
+  drop_stock(target: db) `DROP TABLE IF EXISTS stock`
+
+  flush_cache(target: cache, type: exec) `FLUSHDB`
+}
+
+expect {
+  no_incoherent_reads check_db.stale.sum < 1
+}
