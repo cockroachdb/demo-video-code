@@ -50,6 +50,7 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
   * Online Schema Changes
     * [Primary Keys](online_schema_changes/primary_keys/README.md)
     * [Foreign Keys](online_schema_changes/foreign_keys/README.md)
+    * [Large Tables](online_schema_changes/large_tables/README.md)
 
 * Replication
   * [Logical Data Replication for 2DC](replication/ldr/2dc/README.md)

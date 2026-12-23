@@ -1,0 +1,77 @@
+# Override row count by passing a ROWS env var to edg.
+let rows       = int(coalesce(env_nil('ROWS'), 2000000))
+let batch_size = 1000
+
+workers {
+  # This is the worker that adds the new column at 1m into the run.
+  add_settlement_column(delay: 1m) `ALTER TABLE account_balances_over_time
+    ADD COLUMN IF NOT EXISTS "settlement_dt_balance_amt" DECIMAL(19,6) NOT NULL DEFAULT 0.0`
+}
+
+up {
+  create_account_balances_over_time `CREATE TABLE IF NOT EXISTS account_balances_over_time (
+      "id" UUID NOT NULL,
+      "ts" TIMESTAMPTZ NOT NULL,
+      "cash_balance" DECIMAL NOT NULL,
+
+      PRIMARY KEY ("id", "ts")
+    )`
+}
+
+seed {
+  # Pre-split so the seed, and later the backfill, spread over every node from
+  # the start rather than hammering one range until it splits on its own.
+  split_account_balances_over_time(type: exec) `ALTER TABLE account_balances_over_time SPLIT AT
+    SELECT rpad(to_hex(prefix::INT), 32, '0')::UUID
+    FROM generate_series(0, 16) AS prefix`
+
+  populate_account_balances_over_time(type: exec_batch, count: rows, size: batch_size)
+    `INSERT INTO account_balances_over_time ("id", "ts", "cash_balance") __values__` (
+      id: uuid_v4(),
+      ts: timestamp('2020-01-01T00:00:00Z', '2024-01-01T00:00:00Z'),
+      cash_balance: uniform.float(-1000, 1000000, 2)
+    )
+}
+
+stages(isolate: true) {
+  baseline(duration: 1m) {
+    writers(workers: 4, qps: 400, weights: { insert_balance: 100 })
+    readers(workers: 4, qps: 400, weights: { read_balance: 100 })
+  }
+
+  during_change(duration: 2m) {
+    writers(workers: 4, qps: 400, weights: { insert_balance: 100 })
+    readers(workers: 4, qps: 400, weights: { read_balance: 100 })
+  }
+}
+
+init {
+  load_ids `SELECT "id" FROM account_balances_over_time LIMIT 10000`
+}
+
+run {
+  insert_balance `INSERT INTO account_balances_over_time ("id", "ts", "cash_balance")
+     VALUES ($1, now(), $2)` (
+    uuid_v4(),
+    uniform.float(0, 100, 2)
+  )
+
+  read_balance(type: query) `SELECT "ts", "cash_balance" FROM account_balances_over_time
+     WHERE "id" = $1` (
+    ref('load_ids').id
+  )
+}
+
+deseed {
+  truncate_account_balances_over_time `TRUNCATE TABLE account_balances_over_time`
+}
+
+down {
+  drop_account_balances_over_time `DROP TABLE IF EXISTS account_balances_over_time`
+}
+
+expect {
+  low_errors       error_rate < 1
+  writes_stay_fast during_change.writers.insert_balance.p99 / baseline.writers.insert_balance.p99 < 1.2
+  reads_stay_fast  during_change.readers.read_balance.p99 / baseline.readers.read_balance.p99 < 1.2
+}
