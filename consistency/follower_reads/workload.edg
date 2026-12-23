@@ -1,0 +1,74 @@
+let rows       = 200000
+let batch_size = 1000
+# Three states keeps every reader fighting the writers for the same few index
+# spans. A real salary table would have more states, and less contention.
+let states = ['CA', 'NY', 'TX']
+
+up {
+  create_salary `CREATE TABLE IF NOT EXISTS salary (
+      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      "company" STRING NOT NULL,
+      "state" STRING NOT NULL,
+      "title" STRING NOT NULL,
+      "salary" INT NOT NULL,
+
+      INDEX ("state") STORING ("salary")
+    )`
+}
+
+seed {
+  populate_salary(type: exec_batch, count: rows, size: batch_size)
+    `INSERT INTO salary ("company", "state", "title", "salary") __values__` (
+      company: gen('company'),
+      state: set(states),
+      title: gen('jobtitle'),
+      salary: uniform.int(20000, 150000)
+    )
+
+  scatter(type: exec) `ALTER TABLE salary SCATTER`
+}
+
+stages(isolate: true) {
+  strict(duration: 30s) {
+    writers(workers: 2, qps: 100, weights: { insert_salary: 100 })
+    readers(workers: 4, weights: { read_strict: 100 })
+  }
+
+  stale(duration: 30s) {
+    writers(workers: 2, qps: 100, weights: { insert_salary: 100 })
+    readers(workers: 4, weights: { read_stale: 100 })
+  }
+}
+
+run {
+  insert_salary `INSERT INTO salary ("company", "state", "title", "salary") VALUES ($1, $2, $3, $4)` (
+    company: gen('company'),
+    state: set(states),
+    title: gen('jobtitle'),
+    salary: uniform.int(20000, 150000)
+  )
+
+  # Reads the current timestamp, so it waits on the writers' intents and has to
+  # be served by the leaseholder.
+  read_strict(type: query) `SELECT max("salary"), min("salary"), avg("salary")
+     FROM salary
+     WHERE "state" = $1` (set(states))
+
+  # Reads ~4.8s in the past, which is far enough back that every replica has
+  # the data and the reader doesn't have to wait on the writer's intent.
+  read_stale(type: query) `SELECT max("salary"), min("salary"), avg("salary")
+     FROM salary AS OF SYSTEM TIME follower_read_timestamp()
+     WHERE "state" = $1` (set(states))
+}
+
+deseed {
+  truncate_salary `TRUNCATE TABLE salary`
+}
+
+down {
+  drop_salary `DROP TABLE IF EXISTS salary`
+}
+
+expect {
+  follower_reads_lower_p99 stale.readers.read_stale.p99 < strict.readers.read_strict.p99
+}

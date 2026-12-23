@@ -29,6 +29,9 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
   * Standard
     * [Asymmetric Workloads](cloud/standard/asymmetric-workloads/README.md)
 
+* Consistency
+  * [Follower Reads](consistency/follower_reads/README.md)
+
 * Installation
   * Kubernetes Operator
     * [Azure - Single Region](installation/kubernetes/azure_single_region/README.md)
