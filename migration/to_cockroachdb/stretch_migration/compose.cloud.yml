@@ -1,0 +1,31 @@
+# The "cloud" half of the cluster. These nodes join the existing cluster, so
+# there's one cluster stretched across both infrastructures for the duration
+# of the migration.
+x-node: &node
+  image: cockroachdb/cockroach:v26.4.1
+  networks:
+    - app-network
+
+services:
+
+  node4:
+    <<: *node
+    hostname: node4
+    container_name: node4
+    command: start --insecure --join=node1,node2,node3 --locality=infra=cloud
+
+  node5:
+    <<: *node
+    hostname: node5
+    container_name: node5
+    command: start --insecure --join=node1,node2,node3 --locality=infra=cloud
+
+  node6:
+    <<: *node
+    hostname: node6
+    container_name: node6
+    command: start --insecure --join=node1,node2,node3 --locality=infra=cloud
+
+networks:
+  app-network:
+    driver: bridge

@@ -1,0 +1,50 @@
+up {
+  create_account `CREATE TABLE IF NOT EXISTS account (
+      "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      "balance" DECIMAL NOT NULL
+    )`
+}
+
+stages {
+  main(
+    duration: 30m,
+    workers:  4,
+    qps:      100,
+    weights:  {
+      account_txn: 100
+    }
+  )
+}
+
+run {
+  # A transaction, so the write and the read-back are served by the same node.
+  transaction account_txn {
+    write(type: query) `INSERT INTO account ("balance") VALUES ($1) RETURNING id` (
+      uniform.float(1, 1000, 2)
+    )
+
+    read(type: query) `SELECT "balance" FROM account WHERE id = $1` (
+      ref_same('write').id
+    )
+  }
+}
+
+# The migration, as the application sees it. Every second, ask the node serving
+# us where it lives. Before the cutover every sample is infra=on-prem; after it,
+# infra=cloud.
+stats (rate: 1/1s) {
+  locality(
+    type:       bar,
+    # A window, so the old infrastructure ages out of the table after the
+    # cutover rather than sitting there with a frozen count.
+    post_print: { key: 'infra', value: result().locality, window: 30s }
+  ) `SHOW LOCALITY`
+}
+
+deseed {
+  truncate_account `TRUNCATE TABLE account`
+}
+
+down {
+  drop_account `DROP TABLE IF EXISTS account`
+}

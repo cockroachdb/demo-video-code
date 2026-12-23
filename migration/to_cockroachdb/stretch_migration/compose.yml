@@ -1,0 +1,28 @@
+include:
+  - ../../../_infra/compose.crdb.yml
+
+services:
+
+  node1:
+    command: start --insecure --join=node1,node2,node3 --locality=infra=on-prem
+
+  node2:
+    command: start --insecure --join=node1,node2,node3 --locality=infra=on-prem
+
+  node3:
+    command: start --insecure --join=node1,node2,node3 --locality=infra=on-prem
+
+  haproxy:
+    hostname: haproxy
+    container_name: haproxy
+    image: timveil/dynamic-haproxy:latest
+    entrypoint: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - 26257:26257
+      - 8080:8080
+      - 8081:8081
+      - 9999:9999
+    networks:
+      - app-network
