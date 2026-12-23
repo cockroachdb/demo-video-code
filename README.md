@@ -32,6 +32,9 @@ If you've seen a video and its code doesn't feature here, let us know and we'll 
 * Consistency
   * [Follower Reads](consistency/follower_reads/README.md)
 
+* Data Types
+  * [LTREE](data_types/ltree/README.md)
+
 * Installation
   * Kubernetes Operator
     * [Azure - Single Region](installation/kubernetes/azure_single_region/README.md)
